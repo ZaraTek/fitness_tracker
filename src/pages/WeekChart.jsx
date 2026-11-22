@@ -32,6 +32,23 @@ export default function WeekChart({ settings, refreshKey }) {
   const [rows, setRows] = useState({ food: {}, active: {} })
   const [picked, setPicked] = useState(null)
   const [error, setError] = useState('')
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem('weekOpen') !== '0'
+    } catch {
+      return true
+    }
+  })
+
+  function toggle(ev) {
+    const next = ev.currentTarget.open
+    setOpen(next)
+    try {
+      localStorage.setItem('weekOpen', next ? '1' : '0')
+    } catch {
+      /* storage unavailable: just don't remember it */
+    }
+  }
   const end = addDays(start, 6)
   const isCurrent = start === weekStart(today)
 
@@ -106,7 +123,16 @@ export default function WeekChart({ settings, refreshKey }) {
   }
 
   return (
-    <div className="card week">
+    <details className="card week" open={open} onToggle={toggle}>
+      <summary>
+        Weekly deficit
+        {!open && logged.length > 0 && (
+          <span className="muted small wk-summary">
+            avg {avg > 0 ? '−' : avg < 0 ? '+' : ''}
+            {Math.abs(avg)}/day {isCurrent ? 'this week' : fmtRange(start, end)}
+          </span>
+        )}
+      </summary>
       <div className="row datenav">
         <button className="link" onClick={() => shift(-1)} aria-label="Previous week">◀</button>
         <strong>{isCurrent ? 'This week' : fmtRange(start, end)}</strong>
@@ -199,6 +225,6 @@ export default function WeekChart({ settings, refreshKey }) {
       <p className="muted small wk-key">
         <span className="swatch deficit" /> deficit <span className="swatch surplus" /> surplus · tap a day for details
       </p>
-    </div>
+    </details>
   )
 }

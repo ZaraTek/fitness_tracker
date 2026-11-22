@@ -407,3 +407,4 @@ code { background: var(--bg-2); padding: 1px 6px; border-radius: 4px; }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
 .swatch.deficit { background: var(--accent-strong); }
 .swatch.surplus { background: var(--warn); }
+.wk-summary { font-weight: 400; margin-left: 8px; }
