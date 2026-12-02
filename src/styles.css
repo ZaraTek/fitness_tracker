@@ -408,3 +408,38 @@ code { background: var(--bg-2); padding: 1px 6px; border-radius: 4px; }
 .swatch.deficit { background: var(--accent-strong); }
 .swatch.surplus { background: var(--warn); }
 .wk-summary { font-weight: 400; margin-left: 8px; }
+
+/* chat: several photos per message, previewed before sending */
+.bubble-photos { display: flex; }
+.bubble-photos.multi { display: grid; grid-template-columns: repeat(2, 90px); gap: 4px; }
+.bubble-photos.multi img { width: 90px; height: 90px; object-fit: cover; border-radius: 8px; }
+.chat-staged { display: flex; gap: 8px; overflow-x: auto; padding: 6px 2px 10px; }
+.chat-thumb { position: relative; flex: none; animation: pop 0.2s var(--ease) both; }
+.chat-thumb img { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line-hi); }
+.chat-thumb button {
+  position: absolute; top: -6px; right: -6px;
+  width: 22px; height: 22px; padding: 0; border-radius: 50%;
+  font-size: 11px; line-height: 22px; text-align: center;
+  background: var(--card-hi); color: var(--text); border: 1px solid var(--line-hi); box-shadow: none;
+}
+.chat-thumb button:hover { background: var(--danger); color: var(--on-accent); }
+.chat-input .attach.disabled { opacity: 0.45; pointer-events: none; }
+.wk-day.future { cursor: default; }
+
+/* My foods */
+.saved-controls { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.saved-controls input { flex: 1; min-width: 0; }
+.servings { display: flex; align-items: center; gap: 4px; flex: none; }
+.servings button { width: 34px; height: 34px; padding: 0; border-radius: 50%; background: var(--line); color: var(--text); box-shadow: none; }
+.servings span { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+.saved-list { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow-y: auto; }
+.saved-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.saved-row:first-child { border-top: 0; }
+.saved-info { min-width: 0; }
+.saved-info b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-row > button { flex: none; padding: 8px 14px; }
+.saved-row > button.added { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+.star { font-size: 1.05rem; color: var(--muted); }
+.star.on { color: var(--accent); }
+.check { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; }
+.check input { width: auto; margin: 0; accent-color: var(--accent-strong); }

@@ -4,6 +4,7 @@ import { toDateStr, addDays, prettyDate } from '../dates'
 import { resizeToBase64 } from '../image'
 import FoodChat from './FoodChat'
 import WeekChart, { dayMaintenance } from './WeekChart'
+import SavedFoods from './SavedFoods'
 import { MICROS, ALL_NUMERIC, BASE_NUMERIC } from '../nutrients'
 
 const NUM = ALL_NUMERIC
@@ -15,6 +16,7 @@ export default function Calories({ settings, saveSettings }) {
   const [date, setDate] = useState(toDateStr())
   const [entries, setEntries] = useState([])
   const [active, setActive] = useState(null) // active calories logged for this date, or null
+  const [savedFoods, setSavedFoods] = useState([]) // "My foods" catalogue, most used first
   const [error, setError] = useState('')
 
   const load = useCallback(async () => {
@@ -44,6 +46,52 @@ export default function Calories({ settings, saveSettings }) {
         else setActive(data ? data.active_calories : null)
       })
   }, [date])
+
+  useEffect(() => {
+    supabase
+      .from('saved_foods')
+      .select('*')
+      .order('use_count', { ascending: false })
+      .order('name')
+      .then(({ data, error }) => {
+        if (error) setError(error.code === 'PGRST205' ? 'My foods needs supabase/004_saved_foods.sql run in the Supabase SQL Editor.' : explain(error))
+        else setSavedFoods(data)
+      })
+  }, [])
+
+  // Save (or overwrite, by name) a food in the catalogue from an entry or form.
+  async function saveToCatalogue(food) {
+    const row = { name: (food.name || 'Food').trim() }
+    for (const k of NUM) row[k] = Number(food[k]) || 0
+    row.calories = Math.round(row.calories)
+    const { data, error } = await supabase.from('saved_foods').upsert(row, { onConflict: 'user_id,name' }).select().single()
+    if (error) {
+      setError(error.code === 'PGRST205' ? 'My foods needs supabase/004_saved_foods.sql run in the Supabase SQL Editor.' : explain(error))
+      return false
+    }
+    setSavedFoods((all) => [...all.filter((f) => f.id !== data.id), data])
+    return true
+  }
+
+  async function removeFromCatalogue(id) {
+    const { error } = await supabase.from('saved_foods').delete().eq('id', id)
+    if (error) return setError(explain(error))
+    setSavedFoods((all) => all.filter((f) => f.id !== id))
+  }
+
+  // Log a saved food on the day being viewed, scaled by servings.
+  async function addSaved(food, servings) {
+    const form = { name: servings === 1 ? food.name : `${food.name} (${servings}×)` }
+    for (const k of NUM) form[k] = (Number(food[k]) || 0) * servings
+    const row = await save(form)
+    if (!row) return false
+    const bump = { use_count: (food.use_count || 0) + 1, last_used_at: new Date().toISOString() }
+    supabase.from('saved_foods').update(bump).eq('id', food.id).then(() => {})
+    setSavedFoods((all) => all.map((f) => (f.id === food.id ? { ...f, ...bump } : f)))
+    return true
+  }
+
+  const savedNames = useMemo(() => new Set(savedFoods.map((f) => f.name.trim().toLowerCase())), [savedFoods])
 
   async function saveActive(value) {
     const { error } =
@@ -126,9 +174,10 @@ export default function Calories({ settings, saveSettings }) {
       <FoodChat
         onSave={save}
         onRemove={remove}
-        context={`${Math.round(total.calories)} of ${settings.calorie_target} kcal eaten; protein ${Math.round(total.protein)}/${settings.protein_target} g, carbs ${Math.round(total.carbs)}/${settings.carb_target} g, fat ${Math.round(total.fat)}/${settings.fat_target} g.`}
+        context={`${Math.round(total.calories)} of ${settings.calorie_target} kcal eaten; protein ${Math.round(total.protein)}/${settings.protein_target} g, carbs ${Math.round(total.carbs)}/${settings.carb_target} g, fat ${Math.round(total.fat)}/${settings.fat_target} g.${savedContext(savedFoods)}`}
       />
-      <AddFood onSave={save} />
+      <SavedFoods foods={savedFoods} onAdd={addSaved} onDelete={removeFromCatalogue} />
+      <AddFood onSave={save} onSaveToCatalogue={saveToCatalogue} />
 
       <div className="card">
         <div className="big">
@@ -152,10 +201,25 @@ export default function Calories({ settings, saveSettings }) {
       </div>
 
       <Micros total={total} />
-      <WeekChart settings={settings} refreshKey={`${date}|${total.calories}|${active}`} />
+      <WeekChart
+        settings={settings}
+        refreshKey={`${date}|${total.calories}|${active}`}
+        date={date}
+        onSelectDate={(d) => {
+          setDate(d)
+          window.scrollTo({ top: 0, behavior: 'smooth' })
+        }}
+      />
 
       {entries.map((e) => (
-        <EntryCard key={e.id} entry={e} onUpdate={(form) => update(e.id, form)} onRemove={() => remove(e.id)} />
+        <EntryCard
+          key={e.id}
+          entry={e}
+          onUpdate={(form) => update(e.id, form)}
+          onRemove={() => remove(e.id)}
+          saved={savedNames.has(e.name.trim().toLowerCase())}
+          onSaveToCatalogue={() => saveToCatalogue(e)}
+        />
       ))}
 
     </>
@@ -210,6 +274,16 @@ function ActiveCalories({ value, onSave, hasResting }) {
   )
 }
 
+// Lets the chat log "my usual pasta" with the saved numbers instead of a fresh estimate.
+function savedContext(foods) {
+  if (!foods.length) return ''
+  const list = foods
+    .slice(0, 40)
+    .map((f) => `${f.name}: ${f.calories} kcal, P ${Number(f.protein)} g, C ${Number(f.carbs)} g, F ${Number(f.fat)} g`)
+    .join('; ')
+  return ` The user's saved foods (one serving each; when they mention one, log it with exactly these numbers, scaled by quantity): ${list}.`
+}
+
 function Bar({ value, max, goal = false }) {
   const pct = Math.min(100, max ? (value / max) * 100 : 0)
   // Over a limit is a warning; over a goal is fine.
@@ -221,7 +295,7 @@ function Bar({ value, max, goal = false }) {
   )
 }
 
-function EntryCard({ entry, onUpdate, onRemove }) {
+function EntryCard({ entry, onUpdate, onRemove, saved, onSaveToCatalogue }) {
   const [form, setForm] = useState(null) // non-null while editing
   const [busy, setBusy] = useState(false)
   const set = (k) => (ev) => setForm({ ...form, [k]: ev.target.value })
@@ -269,6 +343,14 @@ function EntryCard({ entry, onUpdate, onRemove }) {
       <div className="row">
         <h3>{entry.name}</h3>
         <div className="entry-actions">
+          <button
+            className={'link star' + (saved ? ' on' : '')}
+            onClick={onSaveToCatalogue}
+            title={saved ? 'In My foods (tap to update it with these numbers)' : 'Save to My foods'}
+            aria-label={saved ? 'Update in My foods' : 'Save to My foods'}
+          >
+            {saved ? '★' : '☆'}
+          </button>
           <button className="link" onClick={startEdit}>Edit</button>
           <button className="link danger" onClick={onRemove} aria-label="Delete">✕</button>
         </div>
@@ -334,8 +416,9 @@ function MacroRow({ label, v, t }) {
   )
 }
 
-function AddFood({ onSave }) {
+function AddFood({ onSave, onSaveToCatalogue }) {
   const [form, setForm] = useState(EMPTY)
+  const [keep, setKeep] = useState(false) // also save to My foods
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
@@ -366,7 +449,9 @@ function AddFood({ onSave }) {
   function submit(e) {
     e.preventDefault()
     onSave(form)
+    if (keep) onSaveToCatalogue(form)
     setForm(EMPTY)
+    setKeep(false)
     setFile(null)
     setNote('')
     setMsg('')
@@ -410,6 +495,10 @@ function AddFood({ onSave }) {
           ))}
         </div>
       </details>
+      <label className="check small">
+        <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+        Save to My foods
+      </label>
       <div className="row">
         <button className="primary">Save</button>
         <button type="button" className="link" onClick={() => setOpen(false)}>Cancel</button>

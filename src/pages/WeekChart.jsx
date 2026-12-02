@@ -26,11 +26,11 @@ function barPath(x, w, y0, y, r = 4) {
   return `M${x},${y0} V${y - r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y - r} V${y0} Z`
 }
 
-export default function WeekChart({ settings, refreshKey }) {
+// `date` is the day the Calories page shows; tapping a day calls onSelectDate to switch the page to it.
+export default function WeekChart({ settings, refreshKey, date, onSelectDate }) {
   const today = toDateStr()
   const [start, setStart] = useState(() => weekStart(today))
   const [rows, setRows] = useState({ food: {}, active: {} })
-  const [picked, setPicked] = useState(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(() => {
     try {
@@ -50,6 +50,11 @@ export default function WeekChart({ settings, refreshKey }) {
     }
   }
   const end = addDays(start, 6)
+
+  // When the page moves to a day in another week, show that week.
+  useEffect(() => {
+    if (date) setStart(weekStart(date))
+  }, [date])
   const isCurrent = start === weekStart(today)
 
   useEffect(() => {
@@ -96,16 +101,17 @@ export default function WeekChart({ settings, refreshKey }) {
   const avg = finished ? Math.round(weekTotal / finished) : 0
 
   // Default selection: the last finished day with food logged.
-  const sel = days.find((d) => d.date === picked) ?? logged.at(-1) ?? null
+  const sel = days.find((d) => d.date === date) ?? logged.at(-1) ?? null
 
   // Chart geometry. Symmetric-ish domain that always includes zero.
   const W = 320
   const H = 150
-  const vals = logged.map((d) => d.deficit)
-  const hi = Math.max(250, ...vals)
-  const lo = Math.min(0, ...vals)
-  const top = 16 // room for value labels above deficit bars
-  const bottom = lo < 0 ? 38 : 24 // weekday labels, plus value labels under surplus bars
+  // Plotted value is the surplus: surplus bars grow up, deficit bars grow down.
+  const vals = logged.map((d) => -d.deficit)
+  const hi = Math.max(0, ...vals)
+  const lo = Math.min(-250, ...vals)
+  const top = 16 // room for value labels above surplus bars
+  const bottom = 38 // weekday labels, plus value labels under deficit bars
   const span = hi - lo
   const y = (v) => top + ((hi - v) / span) * (H - top - bottom)
   const y0 = y(0)
@@ -114,7 +120,6 @@ export default function WeekChart({ settings, refreshKey }) {
 
   function shift(n) {
     setStart(addDays(start, n * 7))
-    setPicked(null)
   }
 
   const fmtRange = (a, b) => {
@@ -168,12 +173,12 @@ export default function WeekChart({ settings, refreshKey }) {
           const on = sel?.date === d.date
           const label = parseDate(d.date).toLocaleDateString(undefined, { weekday: 'narrow' })
           return (
-            <g key={d.date} className={'wk-day' + (on ? ' on' : '')} onClick={() => setPicked(d.date)}>
+            <g key={d.date} className={'wk-day' + (on ? ' on' : '') + (d.future ? ' future' : '')} onClick={() => !d.future && onSelectDate?.(d.date)}>
               {/* hit target: the whole column */}
               <rect x={i * band} y={0} width={band} height={H} fill="transparent" />
               {d.deficit !== null && d.deficit !== 0 && (
                 <path
-                  d={barPath(x, bw, y0, y(d.deficit))}
+                  d={barPath(x, bw, y0, y(-d.deficit))}
                   className={d.deficit > 0 ? 'wk-bar deficit' : 'wk-bar surplus'}
                 />
               )}
@@ -181,7 +186,7 @@ export default function WeekChart({ settings, refreshKey }) {
               {d.deficit !== null && (
                 <text
                   x={x + bw / 2}
-                  y={d.deficit >= 0 ? y(d.deficit) - 4 : y(d.deficit) + 11}
+                  y={d.deficit < 0 ? y(-d.deficit) - 4 : y(-d.deficit) + 11}
                   className={'wk-value' + (on ? ' on' : '')}
                   textAnchor="middle"
                 >
@@ -223,7 +228,7 @@ export default function WeekChart({ settings, refreshKey }) {
         </p>
       )}
       <p className="muted small wk-key">
-        <span className="swatch deficit" /> deficit <span className="swatch surplus" /> surplus · tap a day for details
+        <span className="swatch deficit" /> deficit <span className="swatch surplus" /> surplus · tap a day to open it
       </p>
     </details>
   )

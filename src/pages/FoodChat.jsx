@@ -2,17 +2,34 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabase'
 import { resizeToBase64 } from '../image'
 
+const MAX_PHOTOS = 6 // per message
+const SEND_PHOTOS = 8 // most recent photos sent with each request (the function keeps the same number)
+
+// Only upload the newest photos; older ones are replaced by a "(photo)" note server-side.
+function trimPhotos(history) {
+  let left = SEND_PHOTOS
+  const out = history.map((m) => ({ ...m }))
+  for (let i = out.length - 1; i >= 0; i--) {
+    const imgs = out[i].images ?? []
+    const take = left > 0 ? imgs.slice(-left) : []
+    left -= take.length
+    out[i].sentImages = take
+    out[i].photoCount = imgs.length
+  }
+  return out
+}
+
 const fmt = (it) =>
   `${Math.round(it.calories)} kcal · P ${Math.round(it.protein)} · C ${Math.round(it.carbs)} · F ${Math.round(it.fat)}`
 
-// Chat with Claude to log food: describe a meal or attach a photo and the
+// Chat with Claude to log food: describe a meal or attach photos and the
 // estimate goes straight into the log. Corrections replace the last logged items.
 export default function FoodChat({ onSave, onRemove, context }) {
   const [open, setOpen] = useState(false)
-  // {role, text, image?, items?, loggedIds?: string[], status?: 'logged'|'replaced'|'undone'}
+  // {role, text, images?: base64[], items?, loggedIds?: string[], status?: 'logged'|'replaced'|'undone'}
   const [messages, setMessages] = useState([])
   const [text, setText] = useState('')
-  const [file, setFile] = useState(null)
+  const [photos, setPhotos] = useState([]) // staged, not sent yet: {file, url}
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const endRef = useRef(null)
@@ -21,29 +38,51 @@ export default function FoodChat({ onSave, onRemove, context }) {
     endRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [messages, busy])
 
+  // Free preview URLs when the chat goes away.
+  const photosRef = useRef(photos)
+  photosRef.current = photos
+  useEffect(() => () => photosRef.current.forEach((p) => URL.revokeObjectURL(p.url)), [])
+
+  function addPhotos(e) {
+    const picked = [...e.target.files]
+    e.target.value = '' // let the same photo be picked again
+    setPhotos((cur) => {
+      const room = MAX_PHOTOS - cur.length
+      if (picked.length > room) setError(`Up to ${MAX_PHOTOS} photos per message.`)
+      return [...cur, ...picked.slice(0, Math.max(0, room)).map((file) => ({ file, url: URL.createObjectURL(file) }))]
+    })
+  }
+
+  function removePhoto(i) {
+    setPhotos((cur) => {
+      URL.revokeObjectURL(cur[i].url)
+      return cur.filter((_, j) => j !== i)
+    })
+  }
+
   async function removeIds(ids) {
     for (const id of ids) await onRemove(id)
   }
 
   async function send(e) {
     e.preventDefault()
-    if ((!text.trim() && !file) || busy) return
+    if ((!text.trim() && !photos.length) || busy) return
     setBusy(true)
     setError('')
     const userText = text.trim()
-    const userFile = file
+    const userPhotos = photos
     try {
-      const image = userFile ? await resizeToBase64(userFile, 1024) : undefined
-      const userMsg = { role: 'user', text: userText, image }
+      const images = await Promise.all(userPhotos.map((p) => resizeToBase64(p.file, 1024)))
+      const userMsg = { role: 'user', text: userText, images }
       let history = [...messages, userMsg]
       setMessages(history)
       setText('')
-      setFile(null)
+      setPhotos([])
 
       const { data, error } = await supabase.functions.invoke('food-chat', {
         body: {
           context,
-          messages: history.map((m) => ({
+          messages: trimPhotos(history).map((m) => ({
             role: m.role,
             // Tell the model what actually got logged so corrections make sense.
             text:
@@ -52,8 +91,8 @@ export default function FoodChat({ onSave, onRemove, context }) {
                     .map((it) => `${it.name} (${fmt(it)})`)
                     .join('; ')}]`
                 : m.text,
-            image: m.image,
-            mediaType: m.image ? 'image/jpeg' : undefined,
+            images: m.sentImages,
+            photoCount: m.photoCount,
           })),
         },
       })
@@ -86,12 +125,13 @@ export default function FoodChat({ onSave, onRemove, context }) {
           status: loggedIds.length ? 'logged' : undefined,
         },
       ])
+      userPhotos.forEach((p) => URL.revokeObjectURL(p.url))
     } catch (err) {
       setError('Chat failed: ' + (err.message || err))
       // Put the message back so it can be retried.
       setMessages((m) => (m[m.length - 1]?.role === 'user' ? m.slice(0, -1) : m))
       setText(userText)
-      setFile(userFile)
+      setPhotos(userPhotos)
     }
     setBusy(false)
   }
@@ -118,13 +158,19 @@ export default function FoodChat({ onSave, onRemove, context }) {
       <div className="chat-log">
         {!messages.length && (
           <p className="muted small">
-            Tell me what you ate (“2 eggs, toast with butter, black coffee”) or attach a photo and I’ll log it.
+            Tell me what you ate (“2 eggs, toast with butter, black coffee”) or attach photos and I’ll log it.
             Correct me if I’m off (“that was a small bowl”) and I’ll update the entry.
           </p>
         )}
         {messages.map((m, i) => (
           <div key={i} className={'bubble ' + m.role}>
-            {m.image && <img src={`data:image/jpeg;base64,${m.image}`} alt="Attached food" />}
+            {m.images?.length > 0 && (
+              <div className={'bubble-photos' + (m.images.length > 1 ? ' multi' : '')}>
+                {m.images.map((img, j) => (
+                  <img key={j} src={`data:image/jpeg;base64,${img}`} alt={`Attached food ${j + 1}`} />
+                ))}
+              </div>
+            )}
             {m.text && <p>{m.text}</p>}
             {m.items?.map((it, j) => (
               <div className={'item' + (m.status === 'logged' ? '' : ' struck')} key={j}>
@@ -154,17 +200,37 @@ export default function FoodChat({ onSave, onRemove, context }) {
 
       {error && <div className="error">{error}</div>}
 
+      {photos.length > 0 && (
+        <div className="chat-staged">
+          {photos.map((p, i) => (
+            <div className="chat-thumb" key={p.url}>
+              <img src={p.url} alt={`Photo ${i + 1} to send`} />
+              <button type="button" onClick={() => removePhoto(i)} disabled={busy} aria-label={`Remove photo ${i + 1}`}>
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       <form className="chat-input" onSubmit={send}>
-        <label className="file-btn attach" title="Attach photo">
-          {file ? '🖼️' : '📷'}
-          <input type="file" accept="image/*" hidden onChange={(e) => setFile(e.target.files[0] ?? null)} />
+        <label className={'file-btn attach' + (photos.length >= MAX_PHOTOS ? ' disabled' : '')} title="Attach photos">
+          📷
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            disabled={busy || photos.length >= MAX_PHOTOS}
+            onChange={addPhotos}
+          />
         </label>
         <input
-          placeholder={file ? 'Add a note (optional)' : 'What did you eat?'}
+          placeholder={photos.length ? 'Add a note (optional)' : 'What did you eat?'}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
-        <button className="primary" disabled={busy || (!text.trim() && !file)}>Send</button>
+        <button className="primary" disabled={busy || (!text.trim() && !photos.length)}>Send</button>
       </form>
     </div>
   )

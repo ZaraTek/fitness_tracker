@@ -8,7 +8,7 @@ const CORS = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-const SYSTEM = `You are a friendly nutrition assistant inside a calorie tracker. The user describes what they ate and/or sends photos of food. Estimate nutrition for the portions described or shown.
+const SYSTEM = `You are a friendly nutrition assistant inside a calorie tracker. The user describes what they ate and/or sends one or more photos of food. Several photos in one message may show different foods, or the same food from different angles or its nutrition label; don't count the same food twice. Estimate nutrition for the portions described or shown.
 - Always answer by calling the respond tool.
 - "reply": short, conversational (1-3 sentences). Mention key portion assumptions.
 - "items": one entry per distinct food or meal, with nutrition for the whole portion. Items are added to the user's food log automatically.
@@ -59,7 +59,11 @@ const TOOL = {
   },
 }
 
-type Msg = { role: 'user' | 'assistant'; text?: string; image?: string; mediaType?: string }
+// `images` is a list of base64 JPEGs; `image` is the older single-photo form.
+// `photoCount` is how many photos the message had, even if older ones weren't re-sent.
+type Msg = { role: 'user' | 'assistant'; text?: string; images?: string[]; image?: string; mediaType?: string; photoCount?: number }
+
+const MAX_IMAGES = 8 // across the whole request, newest kept
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
@@ -70,24 +74,30 @@ Deno.serve(async (req) => {
     const { messages, context } = (await req.json()) as { messages: Msg[]; context?: string }
     if (!Array.isArray(messages) || !messages.length) return json({ error: 'messages required' }, 400)
 
-    // Keep requests bounded: last 16 turns, and only the 3 most recent photos.
+    // Keep requests bounded: last 16 turns, and only the most recent photos.
     const recent = messages.slice(-16)
-    let photosLeft = 3
-    const keepImage = new Set<number>()
+    const photosOf = (m: Msg) =>
+      m.role !== 'user' ? [] : Array.isArray(m.images) ? m.images.filter(Boolean) : m.image ? [m.image] : []
+    let photosLeft = MAX_IMAGES
+    const kept = new Map<number, string[]>()
     for (let i = recent.length - 1; i >= 0 && photosLeft > 0; i--) {
-      if (recent[i].image) {
-        keepImage.add(i)
-        photosLeft--
-      }
+      const all = photosOf(recent[i])
+      if (!all.length) continue
+      const take = all.slice(-photosLeft)
+      kept.set(i, take)
+      photosLeft -= take.length
     }
 
     const apiMessages = recent
       .map((m, i) => {
         const content: unknown[] = []
-        if (m.role === 'user' && m.image && keepImage.has(i)) {
-          content.push({ type: 'image', source: { type: 'base64', media_type: m.mediaType ?? 'image/jpeg', data: m.image } })
+        const imgs = kept.get(i) ?? []
+        for (const data of imgs) {
+          content.push({ type: 'image', source: { type: 'base64', media_type: m.mediaType ?? 'image/jpeg', data } })
         }
-        content.push({ type: 'text', text: m.text?.trim() || (m.image ? '(photo)' : '…') })
+        const n = Math.max(photosOf(m).length, m.role === 'user' ? Number(m.photoCount) || 0 : 0)
+        const fallback = n > 1 ? `(${n} photos)` : n ? '(photo)' : '…'
+        content.push({ type: 'text', text: m.text?.trim() || fallback })
         return { role: m.role, content }
       })
       // The API requires the conversation to start with a user turn.
