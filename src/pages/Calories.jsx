@@ -164,6 +164,12 @@ export default function Calories({ settings, saveSettings }) {
   return (
     <>
       <Goals settings={settings} saveSettings={saveSettings} />
+      <WeekChart
+        settings={settings}
+        refreshKey={`${date}|${total.calories}|${active}`}
+        date={date}
+        onSelectDate={setDate}
+      />
       <div className="row datenav">
         <button className="link" onClick={() => setDate(addDays(date, -1))}>◀</button>
         <strong>{date === toDateStr() ? 'Today' : prettyDate(date)}</strong>
@@ -201,15 +207,6 @@ export default function Calories({ settings, saveSettings }) {
       </div>
 
       <Micros total={total} />
-      <WeekChart
-        settings={settings}
-        refreshKey={`${date}|${total.calories}|${active}`}
-        date={date}
-        onSelectDate={(d) => {
-          setDate(d)
-          window.scrollTo({ top: 0, behavior: 'smooth' })
-        }}
-      />
 
       {entries.map((e) => (
         <EntryCard
