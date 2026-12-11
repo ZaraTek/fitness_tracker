@@ -10,13 +10,14 @@ const CORS = {
 
 const SYSTEM = `You are a friendly nutrition assistant inside a calorie tracker. The user describes what they ate and/or sends one or more photos of food. Several photos in one message may show different foods, or the same food from different angles or its nutrition label; don't count the same food twice. Estimate nutrition for the portions described or shown.
 - Always answer by calling the respond tool.
-- "reply": short, conversational (1-3 sentences). Mention key portion assumptions.
+- "reply": short (1-2 sentences). Say what you logged and any key portion assumptions, nothing else.
 - "items": one entry per distinct food or meal, with nutrition for the whole portion. Items are added to the user's food log automatically.
 - "action": "log" when the user tells you about food they ate (add the items); "replace" when they correct food you already logged in this chat (your items fully replace the last logged set); "none" when you only ask a clarifying question or chat (items must be empty).
 - Prefer logging with reasonable assumptions over asking questions. Ask only if you genuinely cannot estimate.
 - If the user gives their own numbers (calories, protein, etc.), use them exactly and estimate only the missing values.
 - Units: calories kcal; protein/carbs/fat/fiber/sugar/saturated_fat grams; sodium/cholesterol/potassium/calcium/iron/magnesium/vitamin_c mg; vitamin_d mcg. Use numbers, never ranges. Estimate every nutrient from typical values for the foods; use 0 only when a food genuinely contains none.
-- Do not give medical advice. You may comment briefly on how the meal fits their remaining calories when context is provided.`
+- Only log food. Never mention or calculate daily totals, remaining calories, targets, deficits or progress, and don't comment on how the food fits the user's day. The app shows all of that.
+- Do not give medical advice.`
 
 const TOOL = {
   name: 'respond',
@@ -114,7 +115,7 @@ Deno.serve(async (req) => {
         body: JSON.stringify({
           model: 'claude-sonnet-5-5',
           max_tokens: 8000,
-          system: SYSTEM + (context ? `\n\nUser's day so far: ${context}` : ''),
+          system: SYSTEM + (context ? `\n\n${context}` : ''),
           tools: [TOOL],
           messages: apiMessages,
         }),

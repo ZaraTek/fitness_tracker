@@ -180,7 +180,7 @@ export default function Calories({ settings, saveSettings }) {
       <FoodChat
         onSave={save}
         onRemove={remove}
-        context={`${Math.round(total.calories)} of ${settings.calorie_target} kcal eaten; protein ${Math.round(total.protein)}/${settings.protein_target} g, carbs ${Math.round(total.carbs)}/${settings.carb_target} g, fat ${Math.round(total.fat)}/${settings.fat_target} g.${savedContext(savedFoods)}`}
+        context={savedContext(savedFoods)}
       />
       <SavedFoods foods={savedFoods} onAdd={addSaved} onDelete={removeFromCatalogue} />
       <AddFood onSave={save} onSaveToCatalogue={saveToCatalogue} />
@@ -278,7 +278,7 @@ function savedContext(foods) {
     .slice(0, 40)
     .map((f) => `${f.name}: ${f.calories} kcal, P ${Number(f.protein)} g, C ${Number(f.carbs)} g, F ${Number(f.fat)} g`)
     .join('; ')
-  return ` The user's saved foods (one serving each; when they mention one, log it with exactly these numbers, scaled by quantity): ${list}.`
+  return `The user's saved foods (one serving each; when they mention one, log it with exactly these numbers, scaled by quantity): ${list}.`
 }
 
 function Bar({ value, max, goal = false }) {
