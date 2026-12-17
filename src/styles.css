@@ -443,3 +443,11 @@ code { background: var(--bg-2); padding: 1px 6px; border-radius: 4px; }
 .star.on { color: var(--accent); }
 .check { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; }
 .check input { width: auto; margin: 0; accent-color: var(--accent-strong); }
+
+/* weight chart hover readout */
+.weight-chart { touch-action: pan-y; cursor: crosshair; }
+.wt-cross { stroke: var(--line-hi); stroke-width: 1; stroke-dasharray: 3 3; }
+.wt-dot { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.wt-box { fill: var(--card-hi); stroke: var(--line-hi); }
+.wt-val { fill: var(--text); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.wt-sub { fill: var(--muted); font-size: 9.5px; font-variant-numeric: tabular-nums; }
