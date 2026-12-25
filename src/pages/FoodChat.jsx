@@ -3,6 +3,8 @@ import { supabase } from '../supabase'
 import { resizeToBase64 } from '../image'
 
 const MAX_PHOTOS = 6 // per message
+// Browser speech-to-text (Chrome, Safari incl. iOS). Missing in some browsers, e.g. Firefox.
+const SpeechRecognition = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition)
 const SEND_PHOTOS = 8 // most recent photos sent with each request (the function keeps the same number)
 
 // Only upload the newest photos; older ones are replaced by a "(photo)" note server-side.
@@ -33,6 +35,47 @@ export default function FoodChat({ onSave, onRemove, context }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const endRef = useRef(null)
+  const [listening, setListening] = useState(false)
+  const recRef = useRef(null)
+
+  // Stop the mic if the chat closes mid-dictation.
+  useEffect(() => () => recRef.current?.abort(), [])
+
+  function toggleMic() {
+    if (listening) {
+      recRef.current?.stop()
+      return
+    }
+    setError('')
+    const rec = new SpeechRecognition()
+    rec.lang = navigator.language || 'en-US'
+    rec.interimResults = true
+    rec.continuous = true
+    const before = text.trim() ? text.trim() + ' ' : ''
+    rec.onresult = (e) => {
+      let said = ''
+      for (let i = 0; i < e.results.length; i++) said += e.results[i][0].transcript
+      setText(before + said.trimStart())
+    }
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        setError('Microphone access is blocked. Allow it for this site in your browser settings, or use the mic on your keyboard.')
+      } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
+        setError('Voice input failed: ' + e.error)
+      }
+    }
+    rec.onend = () => {
+      setListening(false)
+      recRef.current = null
+    }
+    recRef.current = rec
+    try {
+      rec.start()
+      setListening(true)
+    } catch {
+      setError('Voice input isn’t available right now. Use the mic on your keyboard instead.')
+    }
+  }
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -67,6 +110,7 @@ export default function FoodChat({ onSave, onRemove, context }) {
   async function send(e) {
     e.preventDefault()
     if ((!text.trim() && !photos.length) || busy) return
+    recRef.current?.stop()
     setBusy(true)
     setError('')
     const userText = text.trim()
@@ -225,8 +269,21 @@ export default function FoodChat({ onSave, onRemove, context }) {
             onChange={addPhotos}
           />
         </label>
+        {SpeechRecognition && (
+          <button
+            type="button"
+            className={'mic' + (listening ? ' on' : '')}
+            onClick={toggleMic}
+            disabled={busy}
+            aria-label={listening ? 'Stop dictation' : 'Dictate'}
+            aria-pressed={listening}
+            title={listening ? 'Stop' : 'Speak'}
+          >
+            🎤
+          </button>
+        )}
         <input
-          placeholder={photos.length ? 'Add a note (optional)' : 'What did you eat?'}
+          placeholder={listening ? 'Listening…' : photos.length ? 'Add a note (optional)' : 'What did you eat?'}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
